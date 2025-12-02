@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Moona Unisex Essentials</title>
+  <!-- React + Babel CDN -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <style>
+    :root{ --dark:#2b1f1f; --mid:#5b463d; --accent:#a37b5b; --card:#f6efe9; }
+    *{box-sizing:border-box}
+    body{ margin:0; font-family: Inter, Arial, Helvetica, sans-serif; background: linear-gradient(135deg,#3b2f2f 0%, #5b463d 50%, #d6c2b7 100%); color:var(--dark); }
+    a{text-decoration:none;color:inherit}
+    header{ background:var(--dark); color:var(--card); padding:14px 0; box-shadow:0 6px 20px rgba(0,0,0,0.25);} 
+    .container{ max-width:1100px; margin:0 auto; padding:0 16px; }
+    .hero{ display:flex; gap:24px; align-items:center; padding:48px 0; color:var(--card); }
+    .btn{ background:var(--accent); color:var(--card); padding:10px 14px; border-radius:10px; border:none; cursor:pointer; font-weight:700 }
+    .card{ background:var(--card); color:var(--dark); border-radius:12px; padding:12px; box-shadow:0 10px 30px rgba(0,0,0,0.12) }
+    .grid{ display:flex; gap:16px; flex-wrap:wrap }
+    img{ max-width:100%; display:block }
+    .fade-in{ animation:fadeIn .6s ease both }
+    @keyframes fadeIn{ from{opacity:0; transform:translateY(8px)} to{opacity:1; transform:none} }
+    footer{ background:var(--mid); color:var(--card); padding:20px 0; margin-top:40px }
+    input,select,textarea{ padding:10px; border-radius:8px; border:1px solid #ddd; width:100% }
+    .small{ font-size:13px; opacity:.9 }
+    nav a{ margin-left:12px }
+    .badge{ background:#fff2e6; color:var(--mid); padding:6px 8px; border-radius:8px; font-weight:700 }
+    .muted{ color:#6b5a50 }
+    .right{ text-align:right }
+    .toast{ position:fixed; right:20px; top:20px; background:#fff; padding:12px 16px; border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,0.18); z-index:9999 }
+    @media(max-width:900px){ .hero{flex-direction:column; align-items:flex-start} }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useContext, createContext } = React;
+
+    // --- Router (hash) ---
+    function getHashPath(){ return (window.location.hash || '#/').slice(1); }
+    function navigate(path){ if(!path.startsWith('/')) path = '/' + path; window.location.hash = path; }
+    function useRoute(){ const [path,setPath]=useState(getHashPath()); useEffect(()=>{ function onHash(){ setPath(getHashPath()); } window.addEventListener('hashchange', onHash); return ()=> window.removeEventListener('hashchange', onHash); },[]); return path; }
+
+    // --- Config ---
+    const ADMIN_PHONE = '6283856031857';
+    const SEABANK_ACCOUNT = { number: '90171085614', name: 'ANNISA ZAHRA SALSABILA', bank: 'SeaBank' };
+    const CATEGORIES = ['Coffee Mocha','Latte Cream','Earthy Tone','Vintage Basic','Oversized Unisex'];
+    const DEFAULT_STOCK = 3; // user chose B: 3 stock
+
+    // --- Helpers ---
+    function formatIDR(n){ return new Intl.NumberFormat('id-ID',{ style:'currency', currency:'IDR' }).format(n || 0); }
+    function generateOrderId(){ return 'MOONA-' + Date.now().toString(36).toUpperCase().slice(-8); }
+
+    // --- Create 50 sample products programmatically (10 per category) ---
+    function seedProducts(){
+      const stored = JSON.parse(localStorage.getItem('moona_products') || 'null');
+      if(stored) return stored;
+      const items = [];
+      let id = 1;
+      const sampleImages = [
+        'https://images.unsplash.com/photo-1541099649105-f69ad21f3246?q=80&w=900&auto=format&fit=crop&cs=tinysrgb',
+        'https://images.unsplash.com/photo-1520975910531-2a7a9f0a9f3d?q=80&w=900&auto=format&fit=crop&cs=tinysrgb',
+        'https://images.unsplash.com/photo-1520975910695-0c8d3b6a2e9f?q=80&w=900&auto=format&fit=crop&cs=tinysrgb',
+        'https://images.unsplash.com/photo-1526166220151-6b3c1c9e48e3?q=80&w=900&auto=format&fit=crop&cs=tinysrgb',
+        'https://images.unsplash.com/photo-1503342452485-86f7f6a9d6c2?q=80&w=900&auto=format&fit=crop&cs=tinysrgb'
+      ];
+      CATEGORIES.forEach((cat,ci)=>{
+        for(let i=0;i<10;i++){
+          items.push({
+            id: 'prod-' + id,
+            title: `${cat} Item ${i+1}`,
+            category: cat,
+            price: 25000 + ((i+ci)%6)*5000, // varied price
+            img: sampleImages[(i+ci)%sampleImages.length],
+            desc: `${cat} - curated pre-loved item #${i+1}`,
+            stock: DEFAULT_STOCK,
+            sold: 0
+          });
+          id++;
+        }
+      });
+      localStorage.setItem('moona_products', JSON.stringify(items));
+      return items;
+    }
+
+    // --- Contexts ---
+    const CartContext = createContext();
+    const AuthContext = createContext();
+    const NotifContext = createContext();
+
+    function useCart(){ return useContext(CartContext); }
+    function useAuth(){ return useContext(AuthContext); }
+    function useNotif(){ return useContext(NotifContext); }
+
+    // --- Notification provider (for admin pop-up) ---
+    function NotifProvider({children}){
+      const [toasts,setToasts] = useState([]);
+      function push(msg){ const id = Date.now(); setToasts(t=>[...t,{id,msg}]); setTimeout(()=> setToasts(t=> t.filter(x=> x.id!==id)), 5000); }
+      return (
+        <NotifContext.Provider value={{push}}>
+          {children}
+          <div style={{position:'fixed',right:20,top:20,zIndex:9999}}>
+            {toasts.map(t=> <div key={t.id} className="toast">{t.msg}</div>)}
+          </div>
+        </NotifContext.Provider>
+      );
+    }
+
+    // --- AuthProvider supporting phone+name login for customers and admin mock ---
+    function AuthProvider({children}){
+      const [user,setUser]=useState(null);
+      useEffect(()=>{ const s = localStorage.getItem('moona_user'); if(s) setUser(JSON.parse(s)); },[]);
+      function loginCustomer(profile){ // profile: {phone,name}
+        const u = { type:'customer', ...profile };
+        localStorage.setItem('moona_user', JSON.stringify(u)); setUser(u);
+      }
+      function loginAdmin(){ const u={type:'admin', email:'admin@moona.com'}; localStorage.setItem('moona_user', JSON.stringify(u)); setUser(u); }
+      function logout(){ localStorage.removeItem('moona_user'); setUser(null); }
+      return <AuthContext.Provider value={{user,loginCustomer,loginAdmin,logout}}>{children}</AuthContext.Provider>;
+    }
+
+    // --- CartProvider ---
+    function CartProvider({children}){
+      const [cart,setCart]=useState([]);
+      useEffect(()=>{ const s = JSON.parse(localStorage.getItem('moona_cart')||'[]'); setCart(s); },[]);
+      useEffect(()=>{ localStorage.setItem('moona_cart', JSON.stringify(cart)); },[cart]);
+
+      function add(p){
+        // check stock
+        const products = JSON.parse(localStorage.getItem('moona_products')||'[]');
+        const prod = products.find(x=> x.id===p.id);
+        if(!prod) return alert('Produk tidak ditemukan');
+        const inCart = cart.find(x=> x.id===p.id);
+        const qty = (inCart && inCart.qty ? inCart.qty : 0) + 1;
+        if(qty > (prod.stock - prod.sold)) return alert('Stok tidak cukup / item terjual habis');
+        setCart(prev=>{
+          const found = prev.find(x=> x.id===p.id);
+          if(found) return prev.map(x=> x.id===p.id? {...x, qty:(x.qty||1)+1}: x);
+          return [{ id:p.id, title:p.title, price:p.price, img:p.img, qty:1 }, ...prev];
+        });
+      }
+      function remove(id){ setCart(prev=> prev.filter(x=> x.id!==id)); }
+      function clear(){ setCart([]); }
+      return <CartContext.Provider value={{cart,add,remove,clear}}>{children}</CartContext.Provider>;
+    }
+
+    // --- Header ---
+    function Header(){ const { cart } = useCart(); const { user, logout } = useAuth(); return (
+      <header>
+        <div className="container" style={{display:'flex',alignItems:'center',justifyContent:'space-between'}}>
+          <div style={{display:'flex',alignItems:'center',gap:12}}>
+            <img src="/mnt/data/ChatGPT Image 9 Nov 2025, 22.06.50.png" style={{width:60,height:60,objectFit:'contain',borderRadius:10,background:'#fff',padding:4}}/>
+            <div style={{color:'var(--card)'}}>
+              <div style={{fontWeight:800}}>MOONA UNISEX ESSENTIALS</div>
+              <div style={{fontSize:12,opacity:.9}}>Thrift & Pre-Loved • Coffee Mocha</div>
+            </div>
+          </div>
+          <nav style={{color:'var(--card)'}}>
+            <a href="#/">Home</a>
+            <a href="#/shop" style={{marginLeft:12}}>Shop</a>
+            <a href="#/collections" style={{marginLeft:12}}>Collections</a>
+            <a href="#/profile" style={{marginLeft:12}}>Profile</a>
+            <a href="#/my-orders" style={{marginLeft:12}}>My Orders</a>
+            <a href="#/admin" style={{marginLeft:12}}>Admin</a>
+            <a href="#/cart" style={{marginLeft:12}}>Cart <span className="badge">{cart.length}</span></a>
+            {user ? (<span style={{marginLeft:12}} className="small">{user.type==='admin' ? 'Admin' : user.name}</span>) : null}
+          </nav>
+        </div>
+      </header>
+    ); }
+
+    // --- Pages ---
+    function Home(){ return (
+      <main className="container hero fade-in">
+        <div className="intro">
+          <h1>Coffee Mocha — Curated Thrift</h1>
+          <p className="small">MOONA UNISEX ESSENTIALS calm, dreamy, soft aesthetic vibe Brand Gen Z  koleksi pre-loved bernuansa coffee-mocha: hangat, minimalis, dan ramah lingkungan.</p>
+          <div style={{marginTop:16}}><a href="#/collections" className="btn">Jelajahi Koleksi</a></div>
+        </div>
+        <div style={{width:420}}>
+          <div className="card" style={{overflow:'hidden'}}>
+            <img src="https://images.unsplash.com/photo-1541099649105-f69ad21f3246?q=80&w=900&auto=format&fit=crop&cs=tinysrgb" alt="hero"/>
+          </div>
+        </div>
+      </main>
+    ); }
+
+    function Collections(){
+      const [products,setProducts] = useState(seedProducts());
+      const [selected,setSelected] = useState(CATEGORIES[0]);
+      const filtered = products.filter(p=> p.category === selected);
+      return (
+        <div className="container" style={{padding:24}}>
+          <h2 style={{color:'var(--card)'}}>Collections</h2>
+          <div style={{display:'flex',gap:12,marginTop:12,marginBottom:12}}>
+            {CATEGORIES.map(c=> <button key={c} onClick={()=>setSelected(c)} className="btn" style={{background: c===selected ? 'var(--dark)' : 'var(--accent)'}}>{c}</button>)}
+          </div>
+          <div className="grid">
+            {filtered.map(p=> <ProductCard key={p.id} product={p} />)}
+          </div>
+        </div>
+      );
+    }
+
+    function Shop(){ const products = seedProducts(); return (
+      <div className="container" style={{padding:24}}>
+        <h2 style={{color:'var(--card)'}}>All Products</h2>
+        <div className="grid" style={{marginTop:12}}>
+          {products.map(p=> <ProductCard key={p.id} product={p} />)}
+        </div>
+      </div>
+    ); }
+
+    function ProductCard({product}){
+      const { add } = useCart();
+      const soldOut = product.sold >= product.stock;
+      return (
+        <div className="card" style={{width:220}}>
+          <img src={product.img} alt={product.title} style={{borderRadius:8}}/>
+          <h3 style={{margin:'8px 0'}}>{product.title}</h3>
+          <div style={{fontWeight:800}}>{formatIDR(product.price)}</div>
+          <div className="small">Stock: {product.stock - product.sold} {soldOut && '(SOLD OUT)'}</div>
+          <p className="small" style={{marginTop:6}}>{product.desc}</p>
+          <div style={{marginTop:10,display:'flex',gap:8}}>
+            <a href={`#/product/${product.id}`} className="btn" style={{background:'var(--mid)'}}>Detail</a>
+            <button onClick={()=> add(product)} disabled={soldOut} className="btn" style={{background:soldOut? '#ccc' : 'var(--accent)'}}>{soldOut? 'Sold Out' : 'Add'}</button>
+          </div>
+        </div>
+      );
+    }
+
+    function ProductDetail({params}){ const id = params && params.id; const products = seedProducts(); const prod = products.find(x=> x.id===id) || products[0]; const { add } = useCart(); const soldOut = prod.sold >= prod.stock; return (
+      <div className="container" style={{padding:24}}>
+        <div style={{display:'flex',gap:24,flexWrap:'wrap'}}>
+          <div style={{flex:1}}><div className="card"><img src={prod.img} alt={prod.title}/></div></div>
+          <div style={{width:360}}>
+            <h2>{prod.title}</h2>
+            <div style={{fontWeight:800,fontSize:18}}>{formatIDR(prod.price)}</div>
+            <div className="small">Stock: {prod.stock - prod.sold} {soldOut && '(SOLD OUT)'}</div>
+            <p className="small" style={{marginTop:12}}>{prod.desc}</p>
+            <div style={{marginTop:12}}>
+              <button className="btn" onClick={()=> add(prod)} disabled={soldOut}>{soldOut? 'Sold Out' : 'Tambah ke Keranjang'}</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    ); }
+
+    function CartPage(){ const { cart, remove, clear } = useCart(); const { user } = useAuth(); const total = cart.reduce((s,i)=> s + (i.price * (i.qty || 1)), 0);
+      function checkout(){ if(!user || user.type !== 'customer') return alert('Silakan login sebagai pembeli terlebih dahulu'); if(cart.length === 0) return alert('Keranjang kosong'); const orderId = generateOrderId(); const order = { id: orderId, items: cart, total, createdAt: new Date().toISOString(), status: 'waiting_payment', proof: null, customer: { name: user.name, phone: user.phone } }; const existing = JSON.parse(localStorage.getItem('moona_orders')||'[]'); existing.unshift(order); localStorage.setItem('moona_orders', JSON.stringify(existing)); // decrement stock.sold
+        const products = JSON.parse(localStorage.getItem('moona_products')||'[]'); order.items.forEach(it=>{ const idx = products.findIndex(p=> p.id===it.id); if(idx!==-1){ products[idx].sold = (products[idx].sold || 0) + (it.qty||1); if(products[idx].sold > products[idx].stock) products[idx].sold = products[idx].stock; } }); localStorage.setItem('moona_products', JSON.stringify(products)); clear(); // notify admin: push notif + open WA for user to message admin
+        const waMsg = encodeURIComponent(`New order ${order.id} from ${order.customer.name} (${order.customer.phone}). Total: ${formatIDR(order.total)}.`);
+        window.open(`https://wa.me/${ADMIN_PHONE}?text=${waMsg}`, '_blank'); navigate(`/order-success/${order.id}`); }
+
+      return (
+        <div className="container" style={{padding:24}}>
+          <h2 style={{color:'var(--card)'}}>Keranjang Anda</h2>
+          {cart.length === 0 ? (<p className="small">Keranjang kosong. <a href="#/shop">Belanja sekarang</a></p>) : (
+            <div>
+              <div style={{display:'flex',flexDirection:'column',gap:12}}>
+                {cart.map((c,idx)=>{
+                  return (
+                    <div key={c.id+idx} style={{display:'flex',gap:12,alignItems:'center',background:'var(--card)',padding:12,borderRadius:8}}>
+                      <img src={c.img} style={{width:90,borderRadius:8}} />
+                      <div style={{flex:1}}>
+                        <div style={{fontWeight:800}}>{c.title}</div>
+                        <div className="small">{formatIDR(c.price)} x {c.qty || 1}</div>
+                      </div>
+                      <button onClick={()=> remove(c.id)} style={{background:'#eee',border:'none',padding:'8px 10px',borderRadius:8}}>Remove</button>
+                    </div>
+                  );
+                })}
+              </div>
+              <div style={{marginTop:16,display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+                <div style={{fontSize:18,color:'var(--card)'}}>Total: <strong>{formatIDR(total)}</strong></div>
+                <div><button className="btn" onClick={checkout} style={{background:'var(--dark)'}}>Checkout</button></div>
+              </div>
+            </div>
+          )}
+        </div>
+      ); }
+
+    function PaymentPage({params}){
+      const id = params && params.id; const [order,setOrder] = useState(null); const [filePreview,setFilePreview]=useState(null);
+      useEffect(()=>{ const orders = JSON.parse(localStorage.getItem('moona_orders')||'[]'); const o = orders.find(x=> x.id===id); setOrder(o || null); },[id]);
+      function copyAccount(){ navigator.clipboard.writeText(SEABANK_ACCOUNT.number); alert('Nomor rekening disalin: ' + SEABANK_ACCOUNT.number); }
+      function handleFile(e){ const f = e.target.files[0]; if(!f) return; const reader = new FileReader(); reader.onload = function(ev){ setFilePreview(ev.target.result); }; reader.readAsDataURL(f); }
+      function submitProof(){ if(!filePreview) return alert('Silakan pilih file bukti transfer'); const orders = JSON.parse(localStorage.getItem('moona_orders')||'[]'); const idx = orders.findIndex(x=> x.id===id); if(idx===-1) return alert('Order tidak ditemukan'); orders[idx].proof = filePreview; orders[idx].status = 'payment_proof_uploaded'; localStorage.setItem('moona_orders', JSON.stringify(orders)); alert('Bukti berhasil diunggah. Tombol WhatsApp akan terbuka untuk mengabari admin.'); const msg = encodeURIComponent("Halo MOONA, saya sudah mengunggah bukti transfer untuk Order ID: " + id + ". Mohon konfirmasi."); window.open("https://wa.me/" + ADMIN_PHONE + "?text=" + msg, '_blank'); setOrder(orders[idx]); }
+      if(!order) return (<div className="container" style={{padding:24}}><p>Order tidak ditemukan atau sudah diproses.</p><a href="#/" className="btn">Kembali</a></div>);
+      return (
+        <div className="container" style={{padding:24}}>
+          <h2>Detail Pembayaran — SeaBank</h2>
+          <div className="card" style={{display:'flex',gap:12,alignItems:'center',justifyContent:'space-between'}}>
+            <div>
+              <div className="muted">Bank</div>
+              <div style={{fontWeight:800}}>{SEABANK_ACCOUNT.bank}</div>
+              <div className="muted" style={{marginTop:8}}>Nomor Rekening</div>
+              <div style={{fontWeight:800}}>{SEABANK_ACCOUNT.number}</div>
+              <div className="muted" style={{marginTop:8}}>Atas Nama</div>
+              <div style={{fontWeight:700}}>{SEABANK_ACCOUNT.name}</div>
+            </div>
+            <div className="right">
+              <div className="muted">Order ID</div>
+              <div style={{fontWeight:800}}>{order.id}</div>
+              <div className="muted" style={{marginTop:8}}>Total yang harus dibayar</div>
+              <div style={{fontWeight:800}}>{formatIDR(order.total)}</div>
+              <div style={{marginTop:10}}><button className="btn" onClick={copyAccount}>Copy Rekening</button></div>
+            </div>
+          </div>
+
+          <div style={{marginTop:18}}>
+            <h3>Upload Bukti Transfer</h3>
+            <p className="small">Unggah foto/scan bukti transfer. Setelah mengunggah, WhatsApp akan terbuka untuk memberi tahu admin.</p>
+            <input type="file" accept="image/*" onChange={handleFile} />
+            {filePreview && (<div style={{marginTop:10}}><div style={{maxWidth:320}}><img src={filePreview} style={{width:'100%',borderRadius:8}}/></div><div style={{marginTop:8}}><button className="btn" onClick={submitProof}>Kirim Bukti & Chat Admin (WhatsApp)</button></div></div>)}
+            {order.proof && (<div style={{marginTop:12}}><h4>Bukti yang sudah diunggah</h4><div style={{maxWidth:320}}><img src={order.proof} style={{width:'100%',borderRadius:8}}/></div><div className="muted" style={{marginTop:8}}>Status: {order.status}</div></div>)}
+          </div>
+        </div>
+      ); }
+
+    function MyOrders(){ const { user } = useAuth(); if(!user || user.type !== 'customer') return (<div className="container" style={{padding:24}}><p>Silakan login untuk melihat pesanan Anda.</p><a href="#/login" className="btn">Login</a></div>); const orders = JSON.parse(localStorage.getItem('moona_orders')||'[]'); const my = orders.filter(o=> o.customer && o.customer.phone === user.phone); return (
+      <div className="container" style={{padding:24}}>
+        <h2>My Orders</h2>
+        {my.length === 0 ? <p className="small">Anda belum memiliki pesanan.</p> : (
+          <div style={{display:'flex',flexDirection:'column',gap:12}}>{my.map(o=> {
+            return (
+              <div key={o.id} className="card">
+                <div style={{display:'flex',justifyContent:'space-between'}}>
+                  <div>
+                    <div style={{fontWeight:800}}>{o.id}</div>
+                    <div className="small">{new Date(o.createdAt).toLocaleString()}</div>
+                  </div>
+                  <div style={{fontWeight:800}}>{formatIDR(o.total)}</div>
+                </div>
+                <div style={{marginTop:8}}>
+                  <div className="small">Status: {o.status}</div>
+                  {o.proof && (
+                    <div style={{marginTop:8}}>
+                      <img src={o.proof} style={{width:220,borderRadius:8}}/>
+                    </div>
+                  )}
+              </div>
+              </div>
+            );
+          })}</div>)}
+      </div>
+    ); }
+
+    function Admin(){ const { user } = useAuth(); const { push } = useNotif(); const [orders,setOrders]=useState([]); useEffect(()=>{ const os = JSON.parse(localStorage.getItem('moona_orders')||'[]'); setOrders(os); // show notification if new orders
+        const pending = os.filter(o=> o.status === 'waiting_payment' || o.status === 'payment_proof_uploaded'); if(pending.length) push('You have '+pending.length+' new orders awaiting action'); },[]);
+      if(!user || user.type !== 'admin') return (<div className="container" style={{padding:24}}><h3>Admin</h3><p>Silakan login untuk mengakses admin panel.</p><a href="#/login" className="btn">Login</a></div>);
+      function refresh(){ const os = JSON.parse(localStorage.getItem('moona_orders')||'[]'); setOrders(os); }
+      function confirmPayment(id){ const os = JSON.parse(localStorage.getItem('moona_orders')||'[]'); const idx = os.findIndex(x=> x.id===id); if(idx===-1) return alert('Order not found'); os[idx].status = 'confirmed'; localStorage.setItem('moona_orders', JSON.stringify(os)); refresh(); push('Order '+id+' confirmed'); // optionally open WA to inform customer
+        const msg = encodeURIComponent("Halo " + os[idx].customer.name + ", pembayaran Order " + id + " telah dikonfirmasi.");
+        window.open("https://wa.me/" + os[idx].customer.phone + "?text=" + msg, '_blank'); }
+      return (
+        <div className="container" style={{padding:24}}>
+          <h2 style={{color:'var(--card)'}}>Admin Panel — Orders</h2>
+          {orders.length === 0 ? <p className="small">No orders yet.</p> : (
+            <div style={{display:'flex',flexDirection:'column',gap:12}}>{orders.map(o=> {
+              return (
+                <div key={o.id} className="card">
+                  <div style={{display:'flex',justifyContent:'space-between'}}>
+                    <div>
+                      <div style={{fontWeight:800}}>{o.id}</div>
+                      <div className="small">{new Date(o.createdAt).toLocaleString()}</div>
+                    </div>
+                    <div style={{fontWeight:800}}>{formatIDR(o.total)}</div>
+                  </div>
+                  <div style={{marginTop:8}}>
+                    <ul>{o.items.map(it=> <li key={it.id}>{it.title} x{it.qty||1}</li>)}</ul>
+                  </div>
+                  <div style={{marginTop:8}}>
+                    <div className="small">Status: {o.status}</div>
+                    {o.proof && (
+                      <div style={{marginTop:8}}>
+                        <div className="small">Bukti Transfer:</div>
+                        <div style={{maxWidth:320,marginTop:8}}><img src={o.proof} style={{width:'100%',borderRadius:8}}/></div>
+                      </div>
+                    )}
+                    <div style={{marginTop:8}}><button className="btn" onClick={()=> confirmPayment(o.id)}>Konfirmasi Pembayaran</button></div>
+                  </div>
+                </div>
+              );
+            })}</div>)}
+        </div>
+      ); }
+
+    function Login(){ const { loginCustomer, loginAdmin } = useAuth(); const [phone,setPhone]=useState(''); const [name,setName]=useState(''); const [isAdmin,setIsAdmin]=useState(false);
+      function doLogin(){ if(isAdmin){ loginAdmin(); navigate('/admin'); return; } if(!phone || !name) return alert('Isi nomor WA dan nama'); const normalized = phone.split('').filter(ch=> '0123456789'.includes(ch)).join(''); loginCustomer({phone: normalized, name}); navigate('/profile'); }
+      return (
+        <div style={{minHeight:'100vh',display:'flex',justifyContent:'center',alignItems:'center',background:'linear-gradient(135deg,#3b2f2f,#5b463d,#d6c2b7)'}}>
+          <div className="card fade-in" style={{padding:32,maxWidth:420,width:'90%',textAlign:'center'}}>
+            <img src="/mnt/data/ChatGPT Image 9 Nov 2025, 22.06.50.png" style={{width:90,margin:'0 auto',borderRadius:10}}/>
+            <h2 style={{marginTop:12}}>Welcome to MOONA</h2>
+            <p className="small">Masuk untuk melanjutkan belanja</p>
+            <label className="small" style={{marginTop:12}}>Nomor WhatsApp</label>
+            <input value={phone} onChange={e=>setPhone(e.target.value)} placeholder="6281234567890" />
+            <label className="small" style={{marginTop:12}}>Nama Lengkap</label>
+            <input value={name} onChange={e=>setName(e.target.value)} placeholder="Nama Anda" />
+            <button className="btn" style={{marginTop:16,width:'100%'}} onClick={doLogin}>Masuk sebagai Pembeli</button>
+            <button className="btn" style={{marginTop:8,width:'100%',background:'#444'}} onClick={()=>{setIsAdmin(true); loginAdmin();}}>Login Admin</button>
+          </div>
+        </div>
+      ); }
+
+    function OrderSuccess(){ return (<div className="container" style={{padding:24}}><h2>Pesanan Berhasil!</h2><p className="small">Silakan lanjut ke halaman pembayaran untuk mengunggah bukti transfer.</p><a href="#/my-orders" className="btn">Lihat Pesanan</a></div>); }
+
+    // --- Router component ---
+    function Router(){ const { user } = useAuth(); const path = useRoute(); if(!user && path !== '/login') return <Login />; if(path === '/' || path === '') return <Home />; if(path === '/shop') return <Shop />; if(path === '/collections') return <Collections />; if(path.startsWith('/product/')){ const id = path.split('/')[2]; return <ProductDetail params={{id}} />; } if(path === '/cart') return <CartPage />; if(path.startsWith('/payment/')){ const id = path.split('/')[2]; return <PaymentPage params={{id}} />; } if(path.startsWith('/order-success/')) return <OrderSuccess />; if(path === '/my-orders') return <MyOrders />; if(path === '/admin') return <Admin />; if(path === '/login') return <Login />; if(path === '/profile') return <Profile />; return <Home />; }
+
+    // --- Profile ---
+    function Profile(){ const { user, logout } = useAuth(); if(!user) return (<div className="container" style={{padding:24}}><h3>Anda belum login</h3><a href="#/login" className="btn">Login</a></div>); return (<div className="container" style={{padding:24}}><div className="card" style={{padding:20,maxWidth:420}}><img src="/mnt/data/ChatGPT Image 9 Nov 2025, 22.06.50.png" style={{width:90,margin:'0 auto',display:'block',borderRadius:10}}/><h3 style={{textAlign:'center'}}>Profil Anda</h3><p><strong>Nama:</strong> {user.name}</p><p><strong>Nomor WA:</strong> {user.phone}</p><div style={{marginTop:12}}><button className="btn" onClick={logout}>Logout</button></div></div></div>); }
+
+    // --- App root ---
+    function App(){ seedProducts(); return (<AuthProvider><NotifProvider><CartProvider><Header /><Router /><footer><div className="container" style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}><div><div style={{fontWeight:800,color:'var(--card)'}}>MOONA UNISEX ESSENTIALS</div><div className="small" style={{color:'var(--card)'}}>Palembang • +62 838-5603-1857</div></div><div style={{color:'var(--card)'}}>&copy; 2025 MOONA UNISEX ESSENTIALS — All Rights Reserved</div></div></footer></CartProvider></NotifProvider></AuthProvider>); }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+  </script>
+</body>
+</html>
